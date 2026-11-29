@@ -39,12 +39,28 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
+  const [me, setMe] = useState<{ daysLeft: number; trialActive: boolean; subscribed: boolean } | null>(null);
 
   useEffect(() => onAuthStateChanged(auth, async (u) => {
     if (u) { try { await ensureTrialStart(u); } catch (e) { console.error(e); } }
     setUser(u);
     setReady(true);
   }), []);
+
+  // Statut du compte (jours d'essai restants), fourni par le serveur.
+  useEffect(() => {
+    setMe(null);
+    if (!user) return;
+    let annule = false;
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch("/api/me", { headers: { Authorization: `Bearer ${token}` } });
+        if (res.ok && !annule) setMe(await res.json());
+      } catch { /* le serveur reste le garde : il refusera de toute façon */ }
+    })();
+    return () => { annule = true; };
+  }, [user]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setError(""); setInfo(""); setBusy(true);
@@ -66,9 +82,29 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (!ready) return <div className="min-h-screen flex items-center justify-center text-amber-200 font-cinzel">…</div>;
 
+  if (user && me && !me.trialActive && !me.subscribed) {
+    return (
+      <div className="min-h-screen flex items-center justify-center px-4">
+        <div className="w-full max-w-md text-center space-y-5">
+          <h1 className="text-3xl font-cinzel text-amber-200 uppercase tracking-widest">Votre essai est terminé</h1>
+          <p className="text-stone-300 leading-relaxed">
+            Votre mois d'essai gratuit de L'Oracle de la Destinée est écoulé. Merci de l'avoir essayé !
+            L'abonnement sera bientôt disponible pour continuer à consulter les cartes.
+          </p>
+          <button onClick={() => signOut(auth)} className="text-sm text-stone-400 hover:text-amber-200 underline">Se déconnecter</button>
+        </div>
+      </div>
+    );
+  }
+
   if (user) {
     return (
       <>
+        {me && me.trialActive && !me.subscribed && (
+          <div className="fixed top-0 inset-x-0 z-50 text-center text-xs text-amber-200 bg-stone-950/90 border-b border-stone-800 py-1">
+            Essai gratuit : {me.daysLeft} jour{me.daysLeft > 1 ? "s" : ""} restant{me.daysLeft > 1 ? "s" : ""}
+          </div>
+        )}
         {children}
         <button onClick={() => signOut(auth)}
           className="fixed bottom-3 right-3 z-50 text-xs text-stone-400 hover:text-amber-200 bg-stone-900/80 border border-stone-700 rounded-full px-3 py-1">
