@@ -1,67 +1,28 @@
-
-import { GoogleGenAI, Type, Modality } from "@google/genai";
 import { Card, Interpretation } from "./types";
 
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY || "" });
+// Le navigateur ne parle plus à Gemini directement : il passe par notre serveur,
+// qui garde la clé secrète.
+async function post<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || "Erreur lors de la lecture des astres...");
+  return data as T;
+}
 
 export const getTarotInterpretation = async (cards: Card[], deckType: string): Promise<Interpretation> => {
-  const cardNames = cards.map(c => c.name).join(", ");
-  const prompt = `
-    En tant qu'expert en tarologie et cartomancie, interprète ce tirage de trois cartes.
-    Deck utilisé: ${deckType === 'rider-waite' ? 'Tarot de Rider-Waite' : 'L\'Oracle de Belline'}.
-    Cartes tirées: ${cardNames}.
-    
-    Fournis une interprétation structurée pour les thèmes suivants :
-    1. Amour (relationnel, sentiments, futur amoureux).
-    2. Travail (carrière, projets, finances professionnelles).
-    3. Un résumé global du message des cartes.
-
-    Le ton doit être mystique, bienveillant mais honnête. Réponds en français.
-  `;
-
-  const response = await ai.models.generateContent({
-    model: 'gemini-3-flash-preview',
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          love: { type: Type.STRING, description: "Interprétation pour le domaine de l'amour." },
-          work: { type: Type.STRING, description: "Interprétation pour le domaine du travail." },
-          summary: { type: Type.STRING, description: "Résumé global du tirage." }
-        },
-        required: ["love", "work", "summary"]
-      }
-    }
+  return post<Interpretation>("/api/interpretation", {
+    cardNames: cards.map((c) => c.name),
+    deckType,
   });
-
-  try {
-    const text = response.text || "{}";
-    return JSON.parse(text) as Interpretation;
-  } catch (error) {
-    console.error("Failed to parse Gemini response", error);
-    throw new Error("Erreur lors de la lecture des astres...");
-  }
 };
 
 export const generateSpeech = async (text: string, voiceName: 'Kore' | 'Zephyr'): Promise<string> => {
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash-preview-tts",
-    contents: [{ parts: [{ text: `Lis ce texte avec une intonation calme, lente et mystique : ${text}` }] }],
-    config: {
-      responseModalities: [Modality.AUDIO],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: { voiceName },
-        },
-      },
-    },
-  });
-
-  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if (!base64Audio) throw new Error("Impossible de générer la voix.");
-  return base64Audio;
+  const { audio } = await post<{ audio: string }>("/api/voix", { text, voiceName });
+  return audio;
 };
 
 export function decodeBase64(base64: string) {
