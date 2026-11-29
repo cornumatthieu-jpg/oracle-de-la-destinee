@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Un utilisateur peut lire son propre dossier et le créer UNE fois.
+    // La date d'essai est fixée par le serveur Firebase et ne peut jamais être modifiée.
+    match /users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['trialStart', 'email'])
+        && request.resource.data.trialStart == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
