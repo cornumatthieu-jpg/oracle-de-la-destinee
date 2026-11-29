@@ -2,6 +2,7 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, Type, Modality } from "@google/genai";
+import { requireUser } from "./access";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3001;
@@ -41,7 +42,13 @@ setInterval(() => {
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 
-app.post("/api/interpretation", rateLimit, async (req, res) => {
+// Statut du compte (jours d'essai restants) : exige d'être connecté, mais ne bloque jamais.
+app.get("/api/me", requireUser({ enforceAccess: false }), (req, res) => {
+  const { trial, subscribed } = req.user!;
+  res.json({ trialEndsAt: trial.trialEndsAt, daysLeft: trial.daysLeft, trialActive: trial.active, subscribed });
+});
+
+app.post("/api/interpretation", requireUser({ enforceAccess: true }), rateLimit, async (req, res) => {
   const { cardNames, deckType } = req.body || {};
   const validNames =
     Array.isArray(cardNames) &&
@@ -88,7 +95,7 @@ app.post("/api/interpretation", rateLimit, async (req, res) => {
   }
 });
 
-app.post("/api/voix", rateLimit, async (req, res) => {
+app.post("/api/voix", requireUser({ enforceAccess: true }), rateLimit, async (req, res) => {
   const { text, voiceName } = req.body || {};
   if (typeof text !== "string" || !text.trim() || text.length > 4000 || (voiceName !== "Kore" && voiceName !== "Zephyr")) {
     return res.status(400).json({ error: "Requête invalide." });

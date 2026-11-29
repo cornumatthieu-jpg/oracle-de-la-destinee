@@ -1,11 +1,13 @@
 import { Card, Interpretation } from "./types";
+import { auth } from "./firebase";
 
 // Le navigateur ne parle plus à Gemini directement : il passe par notre serveur,
 // qui garde la clé secrète.
 async function post<T>(url: string, body: unknown): Promise<T> {
+  const token = await auth.currentUser?.getIdToken();
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
