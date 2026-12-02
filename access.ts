@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { Request, Response, NextFunction } from "express";
+import Stripe from "stripe";
 
 export const PROJECT_ID = "oracle-de-la-destinee";
 export const TRIAL_DAYS = 30;
@@ -13,6 +14,29 @@ const JWKS = createRemoteJWKSet(
 export function trialStatus(trialStartMs: number, now = Date.now()) {
   const endsAt = trialStartMs + TRIAL_DAYS * DAY_MS;
   return { trialEndsAt: endsAt, active: now < endsAt, daysLeft: Math.max(0, Math.ceil((endsAt - now) / DAY_MS)) };
+}
+
+// --- Abonnement : Stripe est la source de vérité (clé secrète uniquement côté serveur) ---
+export const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
+const subCache = new Map<string, { value: boolean; at: number }>();
+const SUB_TTL_MS = 60 * 1000;
+
+/** Marque un compte comme abonné tout de suite (retour de Stripe Checkout), sans attendre l'index de recherche. */
+export function markSubscribed(uid: string) { subCache.set(uid, { value: true, at: Date.now() }); }
+
+export async function isSubscribed(uid: string): Promise<boolean> {
+  if (!stripe) return false;
+  const hit = subCache.get(uid);
+  if (hit && Date.now() - hit.at < SUB_TTL_MS) return hit.value;
+  try {
+    const found = await stripe.subscriptions.search({ query: `metadata['uid']:'${uid}'`, limit: 10 });
+    const value = found.data.some((sub) => sub.status === "active" || sub.status === "trialing");
+    subCache.set(uid, { value, at: Date.now() });
+    return value;
+  } catch (e) {
+    console.error("Erreur Stripe (abonnement) :", (e as Error).message);
+    return hit?.value ?? false;
+  }
 }
 
 // La date d'essai ne change jamais (règles Firestore) : on peut la garder en mémoire.
@@ -54,7 +78,7 @@ export function requireUser(opts: { enforceAccess: boolean }) {
       const trialStart = await readTrialStart(uid, token);
       if (!trialStart) return res.status(403).json({ error: "Compte incomplet, reconnectez-vous.", code: "no_trial" });
       const trial = trialStatus(trialStart);
-      const subscribed = false; // sera branché sur Stripe (Phase 2)
+      const subscribed = await isSubscribed(uid);
       req.user = { uid, email: payload.email as string | undefined, trial, subscribed };
       if (opts.enforceAccess && !trial.active && !subscribed) {
         return res.status(402).json({ error: "Votre essai gratuit est terminé.", code: "trial_expired" });

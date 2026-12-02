@@ -62,9 +62,40 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     return () => { annule = true; };
   }, [user]);
 
+  // Retour de Stripe Checkout : le serveur vérifie la session, puis on recharge le statut.
+  useEffect(() => {
+    if (!user) return;
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("session_id");
+    if (params.get("abonnement") !== "ok" || !sessionId) return;
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        await fetch("/api/checkout/confirm", {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ sessionId }),
+        });
+        const res = await fetch("/api/me", { headers: { Authorization: `Bearer ${token}` } });
+        if (res.ok) setMe(await res.json());
+      } catch { /* le serveur reste le garde */ }
+      window.history.replaceState({}, "", window.location.pathname);
+    })();
+  }, [user]);
+
+  const subscribe = (plan: "monthly" | "yearly") => run(async () => {
+    const token = await user!.getIdToken();
+    const res = await fetch("/api/checkout", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ plan }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.url) throw { code: "", message: data.error };
+    window.location.href = data.url;
+  });
+
   const run = async (fn: () => Promise<unknown>) => {
     setError(""); setInfo(""); setBusy(true);
-    try { await fn(); } catch (e: any) { setError(messageErreur(e?.code || "")); }
+    try { await fn(); } catch (e: any) { setError(e?.message && !e?.code ? e.message : messageErreur(e?.code || "")); }
     setBusy(false);
   };
 
@@ -89,8 +120,19 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
           <h1 className="text-3xl font-cinzel text-amber-200 uppercase tracking-widest">Votre essai est terminé</h1>
           <p className="text-stone-300 leading-relaxed">
             Votre mois d'essai gratuit de L'Oracle de la Destinée est écoulé. Merci de l'avoir essayé !
-            L'abonnement sera bientôt disponible pour continuer à consulter les cartes.
+            Abonnez-vous pour continuer à consulter les cartes.
           </p>
+          <div className="space-y-3">
+            <button disabled={busy} onClick={() => subscribe("monthly")}
+              className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-stone-950 font-semibold rounded-lg py-3">
+              S'abonner · 4,99 € / mois
+            </button>
+            <button disabled={busy} onClick={() => subscribe("yearly")}
+              className="w-full border border-amber-500 text-amber-200 hover:bg-amber-500/10 disabled:opacity-60 rounded-lg py-3">
+              Ou 39,99 € / an
+            </button>
+          </div>
+          {error && <p className="text-sm text-red-400">{error}</p>}
           <button onClick={() => signOut(auth)} className="text-sm text-stone-400 hover:text-amber-200 underline">Se déconnecter</button>
         </div>
       </div>

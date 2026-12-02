@@ -2,7 +2,7 @@ import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, Type, Modality } from "@google/genai";
-import { requireUser } from "./access";
+import { requireUser, stripe, markSubscribed } from "./access";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3001;
@@ -46,6 +46,50 @@ app.get("/api/health", (_req, res) => res.json({ ok: true }));
 app.get("/api/me", requireUser({ enforceAccess: false }), (req, res) => {
   const { trial, subscribed } = req.user!;
   res.json({ trialEndsAt: trial.trialEndsAt, daysLeft: trial.daysLeft, trialActive: trial.active, subscribed });
+});
+
+// --- Abonnement Stripe Checkout (aucune carte demandée avant la fin de l'essai) ---
+const PRICES: Record<string, string | undefined> = {
+  monthly: process.env.STRIPE_PRICE_MONTHLY,
+  yearly: process.env.STRIPE_PRICE_YEARLY,
+};
+const appUrl = () => (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/$/, "");
+
+app.post("/api/checkout", requireUser({ enforceAccess: false }), rateLimit, async (req, res) => {
+  const plan = req.body?.plan === "yearly" ? "yearly" : "monthly";
+  const price = PRICES[plan];
+  if (!stripe || !price) return res.status(503).json({ error: "Paiement indisponible pour le moment." });
+  if (req.user!.subscribed) return res.status(409).json({ error: "Vous êtes déjà abonné." });
+  try {
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      line_items: [{ price, quantity: 1 }],
+      client_reference_id: req.user!.uid,
+      customer_email: req.user!.email,
+      subscription_data: { metadata: { uid: req.user!.uid } },
+      success_url: `${appUrl()}/?abonnement=ok&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${appUrl()}/?abonnement=annule`,
+    });
+    res.json({ url: session.url });
+  } catch (err) {
+    console.error("Erreur Stripe Checkout :", err);
+    res.status(502).json({ error: "Impossible d'ouvrir la page de paiement." });
+  }
+});
+
+// Au retour de Stripe : on vérifie la session côté serveur avant de débloquer l'accès.
+app.post("/api/checkout/confirm", requireUser({ enforceAccess: false }), rateLimit, async (req, res) => {
+  const id = req.body?.sessionId;
+  if (!stripe || typeof id !== "string" || !id.startsWith("cs_")) return res.status(400).json({ error: "Requête invalide." });
+  try {
+    const session = await stripe.checkout.sessions.retrieve(id);
+    const ok = session.client_reference_id === req.user!.uid && session.status === "complete";
+    if (ok) markSubscribed(req.user!.uid);
+    res.json({ subscribed: ok });
+  } catch (err) {
+    console.error("Erreur confirmation Stripe :", err);
+    res.status(502).json({ error: "Vérification impossible." });
+  }
 });
 
 app.post("/api/interpretation", requireUser({ enforceAccess: true }), rateLimit, async (req, res) => {

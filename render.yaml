@@ -12,3 +12,11 @@ services:
         value: 22
       - key: GEMINI_API_KEY
         sync: false   # à saisir dans Render, jamais dans GitHub
+      - key: STRIPE_SECRET_KEY
+        sync: false   # clé secrète : à saisir dans Render, jamais dans GitHub
+      - key: STRIPE_PRICE_MONTHLY
+        value: price_1Ui5yQE4igfUotTHwqp2MNuo
+      - key: STRIPE_PRICE_YEARLY
+        value: price_1Ui5yRE4igfUotTHzAloOq6d
+      - key: APP_URL
+        sync: false   # adresse publique du site, ex. https://oracle-de-la-destinee.onrender.com
