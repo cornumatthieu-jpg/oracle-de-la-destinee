@@ -117,10 +117,9 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     return (
       <div className="min-h-screen flex items-center justify-center px-4">
         <div className="w-full max-w-md text-center space-y-5">
-          <h1 className="text-3xl font-cinzel text-amber-200 uppercase tracking-widest">Votre essai est terminé</h1>
+          <h1 className="text-3xl font-cinzel text-amber-200 uppercase tracking-widest">Les cartes vous attendent encore</h1>
           <p className="text-stone-300 leading-relaxed">
-            Votre mois d'essai gratuit de L'Oracle de la Destinée est écoulé. Merci de l'avoir essayé !
-            Abonnez-vous pour continuer à consulter les cartes.
+            Votre mois offert s'achève. Abonnez-vous pour continuer à consulter l'Oracle.
           </p>
           <div className="space-y-3">
             <button disabled={busy} onClick={() => subscribe("monthly")}
