@@ -3,7 +3,13 @@ import type { Request, Response, NextFunction } from "express";
 import Stripe from "stripe";
 
 export const PROJECT_ID = "oracle-de-la-destinee";
-export const TRIAL_DAYS = 30;
+// Réglage de TEST uniquement : sur Render, la variable TRIAL_DAYS_TEST (ex. 0) raccourcit l'essai.
+// À supprimer de Render après les tests : sans elle, l'essai dure toujours 30 jours.
+const testDays = process.env.TRIAL_DAYS_TEST;
+export const TRIAL_DAYS =
+  testDays !== undefined && testDays.trim() !== "" && Number.isFinite(Number(testDays)) && Number(testDays) >= 0
+    ? Number(testDays)
+    : 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const JWKS = createRemoteJWKSet(
